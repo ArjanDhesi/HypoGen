@@ -9,8 +9,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-TMP = tempfile.mkdtemp()
-os.environ["HYPOGEN_DB"] = str(Path(TMP) / "test.db")  # must be set before importing hypogen
+# Shared by all test modules; must be set before hypogen is imported
+os.environ.setdefault("HYPOGEN_DB", str(Path(tempfile.mkdtemp()) / "test.db"))
 
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -39,7 +39,7 @@ class SmokeTest(unittest.TestCase):
 
     def test_end_to_end(self):
         c = self.client
-        self.assertTrue(db.DB_PATH.is_relative_to(TMP))
+        self.assertEqual(db.DB_PATH, Path(os.environ["HYPOGEN_DB"]))
         self.assertIn("spatial memory", c.get("/api/brief").json()["text"])
         self.assertEqual(c.get("/").status_code, 200)
 
@@ -48,7 +48,7 @@ class SmokeTest(unittest.TestCase):
         self.assertIn('"status": "running"', run_cli("round", "next", "--start"))
         self.assertIn("Added 2 hypotheses", run_cli("add", str(FIXTURE), "--round", str(rid)))
 
-        hyps = c.get("/api/hypotheses").json()
+        hyps = c.get(f"/api/hypotheses?round={rid}").json()
         self.assertEqual(len(hyps), 2)
         cited = next(h for h in hyps if h["citations"])
         self.assertEqual(cited["citations"][0]["year"], 2020)

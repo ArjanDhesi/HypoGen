@@ -37,6 +37,17 @@ Read the context carefully and note for yourself:
 - **Explore directives:** each one gets at least one hypothesis that answers it directly.
   For a directive linked to a hypothesis, write a refinement with `parent_id` set to that hypothesis.
 - **Pinned directives** stay in focus every round.
+- **Local sources** (the user's own folders, if the context has a *Local sources* section):
+  - **Instructions** files are binding. Follow them like the brief, and where the two conflict,
+    the more specific one wins.
+  - **Context** files are the user's own notes and past ideas. Read the digest, and read in full
+    (`HG local read KEY`) anything that bears on this round. Build on these ideas rather than
+    duplicating them.
+  - **Data** sources describe datasets the user has. When it fits, propose at least one hypothesis
+    whose first test is an analysis of that data, naming the specific files and columns.
+  - **Reference** sources are a private library. Search it alongside the public literature (step 3).
+  - These files are private. Never paste their text, or distinctive phrases from them, into web
+    searches or literature-API queries. Use your own general wording for those queries.
 
 ## 2. Plan 3-5 search angles
 Each angle is a specific question plus 2-4 query strings. Cover:
@@ -57,6 +68,10 @@ angle or pair of angles. Each subagent knows nothing else, so brief it fully:
   - `HG lit paper KEY` for the full abstract.
   - `HG lit refs|cites KEY -n 20` for the citation trail.
   - Web search for anything else.
+  - If the user has reference sources: `HG local search "query" --role reference -n 10` and
+    `HG local read KEY` for their private library. Tell the subagent these files are private:
+    never quote them into web or literature-API queries. Their `local:` keys go in the paper list
+    like any other key.
 
   Semantic Scholar (`s2`, `paper`, `refs`, `cites`) is rate-limited: use openalex/europepmc for broad
   sweeps and s2 sparingly. Suggest about 8-15 searches.
@@ -78,14 +93,18 @@ Then critique the candidates and keep the best N:
   abstract of the closest hit (`lit search` with the quoted title shows it). If prior work already
   covers part of the idea, **sharpen the hypothesis to the part that is still open** and say so in
   `novelty_check`.
-- Check feasibility against the brief's methods, check falsifiability, and make sure it duplicates no past title.
+- Check feasibility against the brief's methods and any **instructions** files, check
+  falsifiability, and make sure it duplicates neither a past title nor an idea already in the
+  user's **context** notes. Extending one of the user's own ideas is fine; say so explicitly.
 - Respect the core/exploratory mix and set `kind` to match.
 - Set `confidence` (0-1) to your honest estimate that the hypothesis is both novel and worth testing.
 
 ## 5. Write and register
 Write `data/work/round-<id>.json` (`HG schema` prints the full schema). Cite papers with a `cite`
 map of `key → relevance`. `add` fills in full records from the local store, from `--papers` files,
-or from OpenAlex. It **refuses unresolvable keys**, so citations can't be invented.
+or from OpenAlex. It **refuses unresolvable keys**, so citations can't be invented. The user's own
+files can be cited with their `local:` keys (e.g. `local:3/notes/pilot.pdf`). They resolve from the
+local index and appear in the UI as links that open the file.
 ```json
 {
   "round_id": 3,

@@ -115,6 +115,17 @@ button.link { border: 0; background: none; color: var(--accent); cursor: pointer
 #steering li:last-child { border-bottom: 0; }
 #steering li.inactive .s-text { text-decoration: line-through; color: var(--muted); }
 .s-text { flex: 1; }
+#src-form { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+#src-form .row > input { flex: 1; min-width: 0; }
+#src-form select { flex-shrink: 0; }
+#sources { list-style: none; padding: 0; margin: 0; }
+#sources li.src { padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+#sources li.src:last-child { border-bottom: 0; }
+#sources li.inactive { opacity: 0.5; }
+.src-path { font-family: ui-monospace, Consolas, monospace; font-size: 11px; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+.err-text { color: var(--bad); }
+mark { background: var(--accent-soft); color: inherit; padding: 0 2px; border-radius: 3px; }
 .pending { margin-top: 8px; padding: 6px 8px; border-radius: 6px; background: var(--accent-soft); }
 .spin { display: inline-block; animation: spin 1.2s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }

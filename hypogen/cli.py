@@ -17,7 +17,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import db, lit
+from . import db, lit, local
 from .export import cite_str, hypothesis_md
 from .models import HypothesisBatch, Paper
 
@@ -78,6 +78,10 @@ def cmd_context(args) -> None:
         _p(f"## Unrated hypotheses with comments ({len(commented)})\n")
         for h in commented:
             _p(hypothesis_md(h, full=False), "\n")
+
+    local_md = local.context_md()
+    if local_md:
+        _p(local_md)
 
     _p(f"## All previous hypotheses ({len(hyps)}): do not duplicate\n")
     for h in hyps:
@@ -151,7 +155,11 @@ def _expand_cites(data: dict, paper_files: list[str]) -> None:
         if p["key"] in wanted and p["key"] not in pool:
             pool[p["key"]] = {k: p[k] for k in ("key", "doi", "title", "authors", "year", "venue",
                                                 "abstract", "url", "source")}
-    missing = sorted(wanted - pool.keys())
+    for key in sorted(k for k in wanted - pool.keys() if k.startswith("local:")):
+        p = local.paper_for(key)
+        if p:
+            pool[key] = p.model_dump(exclude_none=True)
+    missing = sorted(k for k in wanted - pool.keys() if not k.startswith("local:"))
     if missing:
         for p in lit.resolve(missing):
             pool[p.key] = p.model_dump(exclude_none=True)
@@ -209,6 +217,63 @@ def cmd_lit(args) -> None:
     except Exception as e:  # surface API failures briefly instead of a traceback
         sys.exit(f"Literature request failed ({type(e).__name__}): {e}")
     _print_papers(papers, args.json, args.abstract_chars)
+
+
+def cmd_local(args) -> None:
+    db.init_db()
+    a, arg = args.action, args.arg
+    try:
+        if a == "add":
+            if not arg:
+                sys.exit("usage: local add PATH --role instructions|context|reference|data [--note ..] [--glob ..]")
+            s = local.add_source(arg, args.role or "reference", args.note or "", args.glob or "")
+            st = local.index_source(s["id"])
+            s = local.get_source(s["id"])
+            _p(f"Added source #{s['id']} ({s['role']}): {s['path']}\n"
+               f"  {s['n_files']} files, {s['n_text']} with extracted text, {st['errors']} unreadable"
+               + (f"\n  ⚠ {s['message']}" if s["message"] else ""))
+        elif a == "list":
+            srcs = local.list_sources()
+            if not srcs:
+                _p("No local sources. Add one with: local add PATH --role reference")
+            for s in srcs:
+                _p(f"#{s['id']} [{s['role']}{'' if s['active'] else ', disabled'}] {s['path']}\n"
+                   f"   {s['n_files']} files, {s['n_text']} with text · indexed {s['indexed_at'] or 'never'}"
+                   + (f" · glob {s['glob']}" if s["glob"] else "") + (f"\n   note: {s['note']}" if s["note"] else "")
+                   + (f"\n   ⚠ {s['message']}" if s["message"] else ""))
+        elif a in ("rm", "enable", "disable"):
+            sid = int(arg)
+            if a == "rm":
+                ok = local.delete_source(sid)
+            else:
+                ok = local.update_source(sid, active=(a == "enable")) is not None
+            _p(f"{a}: source #{sid}" if ok else f"No source {sid}")
+        elif a == "index":
+            res = {int(arg): local.index_source(int(arg))} if arg else local.index_all(active_only=False)
+            for sid, st in res.items():
+                _p(f"#{sid}: {st['seen']} files · {st['extracted']} (re)extracted · {st['unchanged']} unchanged"
+                   f" · {st['removed']} removed · {st['errors']} errors")
+        elif a == "files":
+            for f in local.list_files(args.source):
+                flag = f" ⚠ {f['error']}" if f["error"] else ("" if f["n_chars"] else " (no text)")
+                _p(f"{f['key']}  [{f['role']}]  {f['title']}  · {f['n_chars']:,} chars{flag}")
+        elif a == "search":
+            if not arg:
+                sys.exit("usage: local search \"query\" [--role reference] [-n 10]")
+            hits = local.search(arg, args.role or "", args.n)
+            if not hits:
+                _p("(no matches)")
+            for i, h in enumerate(hits, 1):
+                _p(f"{i}. [{h['key']}] ({h['role']}) {h['title']}\n   … {' '.join(h['snippet'].split()).replace(chr(2), '[').replace(chr(3), ']')}\n")
+        elif a == "read":
+            f, body = local.read(arg, args.offset, args.max_chars)
+            _p(f"# {f['title']}\n`{arg}` · {f['n_chars']:,} chars · showing {args.offset:,}–"
+               f"{args.offset + len(body):,}\n")
+            _p(body if body else "(no extracted text" + (f": {f['error']}" if f["error"] else "") + ")")
+            if args.offset + len(body) < f["n_chars"]:
+                _p(f"\n… more: local read {arg} --offset {args.offset + len(body)}")
+    except ValueError as e:
+        sys.exit(str(e))
 
 
 def cmd_serve(args) -> None:
@@ -285,6 +350,19 @@ def main(argv=None) -> None:
 
     sp = sub.add_parser("schema")
     sp.set_defaults(func=cmd_schema)
+
+    sp = sub.add_parser("local", help="user-provided local folders (instructions/context/reference/data)")
+    sp.add_argument("action", choices=["add", "list", "rm", "enable", "disable", "index", "files",
+                                       "search", "read"])
+    sp.add_argument("arg", nargs="?", help="PATH for add; source ID; query for search; KEY for read")
+    sp.add_argument("--role", choices=list(local.ROLES))
+    sp.add_argument("--note")
+    sp.add_argument("--glob", help='filename patterns, e.g. "*.pdf, notes/*.md"')
+    sp.add_argument("--source", type=int, help="limit `files` to one source")
+    sp.add_argument("-n", type=int, default=10)
+    sp.add_argument("--offset", type=int, default=0)
+    sp.add_argument("--max-chars", type=int, default=20_000)
+    sp.set_defaults(func=cmd_local)
 
     sp = sub.add_parser("lit")
     sp.add_argument("action", choices=["search", "paper", "refs", "cites", "resolve"])

@@ -8,13 +8,14 @@ import argparse
 from contextlib import asynccontextmanager
 from typing import Optional
 
-from fastapi import FastAPI, HTTPException
+from fastapi import BackgroundTasks, FastAPI, HTTPException
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import db
+from . import db, local
 from .export import to_markdown
-from .models import BriefIn, FeedbackIn, HypothesisPatch, RoundIn, SteeringIn, SteeringPatch
+from .models import (BriefIn, FeedbackIn, HypothesisPatch, RoundIn, SourceIn, SourcePatch,
+                     SteeringIn, SteeringPatch)
 
 STATIC = db.PKG / "static"
 
@@ -113,6 +114,72 @@ def post_feedback(hid: int, body: FeedbackIn):
 def explore_hypothesis(hid: int):
     h = _404(db.get_hypothesis(hid))
     return db.add_steering("explore", f"Refine / extend hypothesis #{hid}: {h['title']}", hid)
+
+
+# ---------------------------------------------------------------- local sources
+def _index_quietly(sid: int) -> None:
+    try:
+        local.index_source(sid)
+    except Exception:
+        pass  # status/message on the source row records the failure
+
+
+@app.get("/api/sources")
+def get_sources():
+    return local.list_sources()
+
+
+@app.post("/api/sources")
+def post_source(body: SourceIn, bg: BackgroundTasks):
+    try:
+        s = local.add_source(body.path, body.role, body.note, body.glob)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    bg.add_task(_index_quietly, s["id"])
+    return s
+
+
+@app.patch("/api/sources/{sid}")
+def patch_source(sid: int, body: SourcePatch, bg: BackgroundTasks):
+    old = _404(local.get_source(sid))
+    s = local.update_source(sid, **body.model_dump())
+    if body.glob is not None and body.glob != old["glob"]:
+        bg.add_task(_index_quietly, sid)
+    return s
+
+
+@app.delete("/api/sources/{sid}")
+def delete_source(sid: int):
+    if not local.delete_source(sid):
+        raise HTTPException(404)
+    return {"ok": True}
+
+
+@app.post("/api/sources/{sid}/index")
+def reindex_source(sid: int, bg: BackgroundTasks):
+    _404(local.get_source(sid))
+    local.update_source(sid, status="indexing")
+    bg.add_task(_index_quietly, sid)
+    return {"ok": True}
+
+
+@app.get("/api/local/files")
+def get_local_files(source: Optional[int] = None):
+    return local.list_files(source)
+
+
+@app.get("/api/local/search")
+def local_search(q: str, role: str = "", n: int = 20):
+    return local.search(q, role, n, active_only=False)
+
+
+@app.get("/api/local/file")
+def local_file(key: str):
+    """Serve an indexed local file (only files inside a registered source)."""
+    p = _404(local.file_path(key), "Unknown local file")
+    if not p.is_file():
+        raise HTTPException(404, "File no longer exists")
+    return FileResponse(p, filename=p.name, content_disposition_type="inline")
 
 
 # ---------------------------------------------------------------- misc

@@ -19,6 +19,7 @@
     <button data-tab="feed" class="active">Hypotheses</button>
     <button data-tab="rounds">Rounds</button>
     <button data-tab="papers">Papers</button>
+    <button data-tab="local">Local files</button>
   </nav>
   <div class="hdr-right">
     <span id="stats" class="muted"></span>
@@ -52,6 +53,20 @@
       <div class="filters"><input id="p-q" type="search" placeholder="Search papers…"></div>
       <div id="papers"></div>
     </section>
+
+    <section id="tab-local" class="tab">
+      <div class="filters">
+        <input id="l-q" type="search" placeholder="Search inside your local files…">
+        <select id="l-role">
+          <option value="">All roles</option>
+          <option value="instructions">Instructions</option>
+          <option value="context">Context</option>
+          <option value="reference">Reference</option>
+          <option value="data">Data</option>
+        </select>
+      </div>
+      <div id="local-files"></div>
+    </section>
   </main>
 
   <aside>
@@ -79,6 +94,28 @@
         <button class="btn small">Add</button>
       </form>
       <ul id="steering"></ul>
+    </div>
+
+    <div class="panel">
+      <h2>Local sources</h2>
+      <p class="muted small">Folders or files on this PC that Claude reads each round. They stay on your machine.</p>
+      <form id="src-form">
+        <input id="src-path" placeholder="Paste a folder or file path, e.g. C:\Users\me\Papers">
+        <div class="row">
+          <select id="src-role" title="How Claude should use it">
+            <option value="reference">Reference: search &amp; cite</option>
+            <option value="instructions">Instructions: always follow</option>
+            <option value="context">Context: background notes</option>
+            <option value="data">Data: my datasets</option>
+          </select>
+          <input id="src-glob" placeholder="*.pdf, *.md (optional)" title="Only include matching files">
+        </div>
+        <div class="row">
+          <input id="src-note" placeholder="Note for Claude (optional)">
+          <button class="btn small">Add</button>
+        </div>
+      </form>
+      <ul id="sources"></ul>
     </div>
 
     <div class="panel">

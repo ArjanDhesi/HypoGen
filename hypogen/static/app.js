@@ -50,11 +50,12 @@ function md(s) {
 
 // ------------------------------------------------------------------ loading
 async function loadAll() {
-  const [hyps, rounds, steering, tags] = await Promise.all([
-    api("/api/hypotheses"), api("/api/rounds"), api("/api/steering"), api("/api/tags"),
+  const [hyps, rounds, steering, tags, sources] = await Promise.all([
+    api("/api/hypotheses"), api("/api/rounds"), api("/api/steering"), api("/api/tags"), api("/api/sources"),
   ]);
-  Object.assign(state, { hyps, rounds, steering, tags });
+  Object.assign(state, { hyps, rounds, steering, tags, sources });
   renderAll();
+  if (state.tab === "local") loadLocal();
 }
 
 function renderAll() {
@@ -68,6 +69,7 @@ function renderAll() {
   renderFeed();
   renderRounds();
   renderSteering();
+  renderSources();
   renderPending();
 }
 
@@ -282,6 +284,64 @@ async function loadPapers() {
   }).join("")}</ul>` : `<div class="empty">No papers recorded yet.</div>`;
 }
 
+// ------------------------------------------------------------------ local sources
+const ROLE_ICON = { instructions: "📋", context: "🗒️", reference: "📚", data: "📊" };
+const ROLE_LABEL = {
+  instructions: "Instructions: always followed",
+  context: "Context: background each round",
+  reference: "Reference: searchable & citable",
+  data: "Data: your datasets",
+};
+
+function renderSources() {
+  const el = $("#sources");
+  const list = state.sources || [];
+  el.innerHTML = list.length ? list.map((s) => `<li class="src ${s.active ? "" : "inactive"}" data-src="${s.id}">
+      <div class="row between">
+        <span title="${esc(ROLE_LABEL[s.role])}">${ROLE_ICON[s.role] || "•"} <b>${esc(s.role)}</b></span>
+        <span class="row">
+          <input type="checkbox" ${s.active ? "checked" : ""} title="Use in rounds" data-srcact="toggle">
+          <button class="icon small" data-srcact="index" title="Re-scan folder">↻</button>
+          <button class="icon small" data-srcact="del" title="Remove (files are not touched)">✕</button>
+        </span>
+      </div>
+      <div class="src-path" title="${esc(s.path)}">${esc(s.path)}</div>
+      <div class="muted small">
+        ${s.status === "indexing" || s.status === "new" ? "<span class='spin'>◌</span> indexing…"
+          : s.status === "error" ? `<span class="err-text">⚠ ${esc(s.message)}</span>`
+          : `${s.n_files} files · ${s.n_text} readable${s.glob ? ` · ${esc(s.glob)}` : ""}`}
+        ${s.status === "ok" && s.message ? `<div class="err-text">⚠ ${esc(s.message)}</div>` : ""}
+        ${s.note ? `<div>“${esc(s.note)}”</div>` : ""}
+      </div>
+    </li>`).join("")
+    : `<li class="muted small">No folders yet. Add papers, notes, lab guidelines or datasets.</li>`;
+}
+
+async function loadLocal() {
+  const q = $("#l-q").value.trim();
+  const role = $("#l-role").value;
+  const el = $("#local-files");
+  if (!(state.sources || []).length) {
+    el.innerHTML = `<div class="empty">No local sources yet. Add a folder in the sidebar under <b>Local sources</b>.</div>`;
+    return;
+  }
+  const link = (key, label) => `<a href="/api/local/file?key=${encodeURIComponent(key)}" target="_blank" rel="noopener">${esc(label)}</a>`;
+  if (q) {
+    const hits = await api(`/api/local/search?q=${encodeURIComponent(q)}&role=${role}`);
+    el.innerHTML = hits.length ? `<ul class="paper-list">${hits.map((h) => `<li>
+        <div>${ROLE_ICON[h.role] || ""} ${link(h.key, h.title)}</div>
+        <div class="small">… ${esc(h.snippet).replace(/\u0002/g, "<mark>").replace(/\u0003/g, "</mark>")} …</div>
+        <div class="muted small"><code>${esc(h.key)}</code></div></li>`).join("")}</ul>`
+      : `<div class="empty">No matches in your local files.</div>`;
+    return;
+  }
+  const files = (await api("/api/local/files")).filter((f) => !role || f.role === role);
+  el.innerHTML = `<ul class="paper-list">${files.map((f) => `<li>
+      <div>${ROLE_ICON[f.role] || ""} ${link(f.key, f.title || f.relpath)}</div>
+      <div class="muted small"><code>${esc(f.key)}</code> · ${f.n_chars ? `${f.n_chars.toLocaleString()} chars` : "no text"}
+      ${f.error ? ` · <span class="err-text">⚠ ${esc(f.error)}</span>` : ""}</div></li>`).join("")}</ul>`;
+}
+
 // ------------------------------------------------------------------ polling
 async function poll() {
   try {
@@ -307,7 +367,38 @@ function init() {
     $$(".tab").forEach((t) => t.classList.toggle("active", t.id === "tab-" + b.dataset.tab));
     state.tab = b.dataset.tab;
     if (state.tab === "papers") loadPapers();
+    if (state.tab === "local") loadLocal();
   }));
+
+  $("#src-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const path = $("#src-path").value.trim();
+    if (!path) return toast("Paste a folder or file path first", true);
+    await api("/api/sources", { method: "POST", body: {
+      path, role: $("#src-role").value, note: $("#src-note").value.trim(), glob: $("#src-glob").value.trim(),
+    } });
+    ["#src-path", "#src-note", "#src-glob"].forEach((s) => ($(s).value = ""));
+    toast("Added. Indexing in the background…");
+    loadAll();
+  });
+  $("#sources").addEventListener("click", async (e) => {
+    const el = e.target.closest("[data-srcact]");
+    if (!el) return;
+    const sid = el.closest("li").dataset.src;
+    const act = el.dataset.srcact;
+    if (act === "del") {
+      if (!confirm("Remove this source from HypoGen? Your files are not touched.")) return;
+      await api(`/api/sources/${sid}`, { method: "DELETE" });
+    } else if (act === "index") {
+      await api(`/api/sources/${sid}/index`, { method: "POST" });
+      toast("Re-scanning…");
+    } else {
+      await api(`/api/sources/${sid}`, { method: "PATCH", body: { active: el.checked } });
+    }
+    loadAll();
+  });
+  $("#l-q").addEventListener("input", () => { clearTimeout(loadLocal._t); loadLocal._t = setTimeout(loadLocal, 250); });
+  $("#l-role").addEventListener("input", loadLocal);
 
   $("#feed").addEventListener("click", (e) => onFeedClick(e).catch(() => {}));
   $("#feed").addEventListener("input", (e) => {

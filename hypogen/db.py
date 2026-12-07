@@ -97,6 +97,37 @@ CREATE TABLE IF NOT EXISTS hypothesis_papers (
     relevance TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (hypothesis_id, paper_key)
 );
+-- User-provided local folders/files (see local.py)
+CREATE TABLE IF NOT EXISTS sources (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    path TEXT NOT NULL,
+    role TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    glob TEXT NOT NULL DEFAULT '',
+    active INTEGER NOT NULL DEFAULT 1,
+    status TEXT NOT NULL DEFAULT 'new',
+    message TEXT NOT NULL DEFAULT '',
+    n_files INTEGER NOT NULL DEFAULT 0,
+    n_text INTEGER NOT NULL DEFAULT 0,
+    indexed_at TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS source_files (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_id INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+    relpath TEXT NOT NULL,
+    ext TEXT NOT NULL DEFAULT '',
+    size INTEGER NOT NULL DEFAULT 0,
+    mtime REAL NOT NULL DEFAULT 0,
+    title TEXT NOT NULL DEFAULT '',
+    author TEXT NOT NULL DEFAULT '',
+    n_chars INTEGER NOT NULL DEFAULT 0,
+    error TEXT NOT NULL DEFAULT '',
+    UNIQUE (source_id, relpath)
+);
+CREATE VIRTUAL TABLE IF NOT EXISTS source_text USING fts5(
+    title, body, file_id UNINDEXED, tokenize = 'porter unicode61'
+);
 """
 
 JSON_FIELDS = ("predictions", "experimental_design", "tags")
@@ -392,6 +423,9 @@ def stats() -> dict:
             "SELECT group_concat(id || ':' || status || ':' || length(agent_summary), ',') FROM rounds"
         ).fetchone()[0]
         ssig = c.execute("SELECT group_concat(id || ':' || active, ',') FROM steering").fetchone()[0]
+        srcsig = c.execute(
+            "SELECT group_concat(id || ':' || status || ':' || active || ':' || n_files, ',') FROM sources"
+        ).fetchone()[0]
     return {"by_status": s, "pending_rounds": pending, "papers": papers,
             "last_hypothesis_id": last or 0, "last_feedback_id": fb or 0,
-            "rounds_sig": rsig or "", "steering_sig": ssig or ""}
+            "rounds_sig": rsig or "", "steering_sig": ssig or "", "sources_sig": srcsig or ""}

@@ -85,3 +85,20 @@ class RoundIn(BaseModel):
 
 class BriefIn(BaseModel):
     text: str
+
+
+SourceRole = Literal["instructions", "context", "reference", "data"]
+
+
+class SourceIn(BaseModel):
+    path: str
+    role: SourceRole = "reference"
+    note: str = ""
+    glob: str = ""  # optional filename patterns, e.g. "*.pdf, *.md"
+
+
+class SourcePatch(BaseModel):
+    active: Optional[bool] = None
+    role: Optional[SourceRole] = None
+    note: Optional[str] = None
+    glob: Optional[str] = None

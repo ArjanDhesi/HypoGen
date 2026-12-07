@@ -48,6 +48,7 @@ On macOS/Linux, if needed: `chmod +x hg`.
    - ⛔ *avoid*: steer away from this
    - 📌 *pin*: keep this in focus every round
    - 🔬 *method*: prefer this method
+   - Optionally, add **local sources**: folders or files on your PC (see below).
 3. **Request a round:** choose the number of hypotheses, the exploratory share, and an optional note.
 4. **Run it:** open this folder in Claude Code and type **`/hypothesis-round`**. Claude reads your
    feedback, searches the literature with parallel research subagents, runs novelty checks, and
@@ -57,6 +58,32 @@ On macOS/Linux, if needed: `chmod +x hg`.
    **Archive**. Then repeat.
 
 Use the **Export .md / .json** links in the header to export everything.
+
+## Local sources: your own folders as context
+Under **Local sources** in the sidebar (or `local add PATH --role …` on the CLI), point HypoGen at
+folders or single files on your PC, and give each one a role:
+
+| Role | What Claude does with it | Typical contents |
+|---|---|---|
+| 📋 **Instructions** | Reads it in full every round and follows it | Lab guidelines, available methods, house style, standing rules |
+| 🗒️ **Context** | Sees a digest of every file each round, and reads the relevant ones in full | Your notes, idea logs, past proposals, grant drafts |
+| 📚 **Reference** | Searches it like a private literature database, and can cite files as `local:` keys | PDFs of papers, reviews, reading notes |
+| 📊 **Data** | Sees the file inventory, READMEs and CSV headers, and proposes analyses of your data | Datasets, codebooks, data dictionaries |
+
+**Supported formats**
+- Text is extracted from PDF, Word (.docx), Markdown/text/LaTeX/BibTeX, Jupyter notebooks, HTML,
+  CSV/TSV and code files.
+- Other files (images, .mat, .nwb, …) are listed but not read.
+- Files are re-indexed automatically when they change.
+- **Local files** (in the header) searches inside everything you've added and opens files in the browser.
+
+**Optional settings when adding a folder**
+- A glob such as `*.pdf, notes/*.md` limits which files are included.
+- A note tells Claude how to use the folder.
+
+**Privacy:** extracted text is stored only in your local `data/` database. Claude reads it while
+running a round, and the round procedure tells it never to paste your files' text into web or
+literature searches.
 
 ## CLI (`./hg …` or `.\hg.cmd …`)
 | Command | Purpose |
@@ -70,6 +97,9 @@ Use the **Export .md / .json** links in the header to export everything.
 | `lit search -s SOURCE "query" [-n 10] [--years 2018-] [--cats q-bio.NC] [--json]` | Sources: `s2`, `openalex`, `arxiv`, `europepmc`, `biorxiv`, `preprints`, `pubmed` |
 | `lit paper KEY`, `lit refs KEY`, `lit cites KEY` | Paper details and citation trail (Semantic Scholar) |
 | `lit resolve "KEY KEY …" [--json]` | Full records for DOIs / arXiv IDs via OpenAlex |
+| `local add PATH --role instructions\|context\|reference\|data [--note ..] [--glob ..]` | Register a local folder or file |
+| `local list` / `local index [ID]` / `local enable\|disable\|rm ID` | Manage local sources |
+| `local files [--source ID]`, `local search "query" [--role ..]`, `local read KEY` | Browse, search and read your local files |
 
 **Environment variables:**
 - `S2_API_KEY`: higher Semantic Scholar rate limits.
@@ -82,8 +112,9 @@ Use the **Export .md / .json** links in the header to export everything.
   for another research area.
 
 ## Files
-- `hypogen/`: `db.py` (SQLite), `models.py` (schemas), `server.py` (API), `cli.py`, `lit.py`,
-  `export.py`, `static/` (the single-page UI, no build step)
+- `hypogen/`: `db.py` (SQLite), `models.py` (schemas), `server.py` (API), `cli.py`, `lit.py`
+  (literature APIs), `local.py` (local sources: extraction, index, search), `export.py`,
+  `static/` (the single-page UI, no build step)
 - `hg`, `hg.cmd`: launchers that work without activating the environment
 - `tests/`: smoke test (`python -m unittest discover tests`) and a sample fixture
 - `data/`: your local database and Claude's working files for each round (git-ignored)
