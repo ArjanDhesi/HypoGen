@@ -21,6 +21,23 @@ Put scratch files (JSON drafts, summaries) under `data/work/`.
 Arguments passed to the skill (e.g. `/hypothesis-round 3 focus on replay`) override the pending
 round's N or add to its note.
 
+**Report progress.** The UI shows a progress bar for the running round, and it only moves when you
+report. Use the standard stage names (the UI highlights them):
+```
+HG round progress <id> --pct 25 --stage "Researching" --message "3 agents: sweeps, cell types, sampling"
+```
+| Step | `--stage` | `--pct` |
+|---|---|---|
+| 1 (set automatically by `round next --start`) | Starting | 5 |
+| 3 launch, then once per finished agent | Researching | 15, then rising to about 55 |
+| 4 drafting candidates | Synthesising | 60-70 |
+| 4 novelty searches | Novelty check | 75-85 |
+| 5 writing the JSON and adding it | Writing | 90-95 |
+| `round finish` (sets 100% / Done automatically) | | |
+
+Keep `--message` to one plain line saying what is happening now. The UI warns the user if there's
+no update for 15 minutes, so report at least that often during long steps.
+
 ## 1. Load the round and context
 ```
 HG round next --start      # JSON: id, n_requested, exploratory_fraction, note

@@ -53,7 +53,8 @@ On macOS/Linux, if needed: `chmod +x hg`.
 4. **Run it:** open this folder in Claude Code and type **`/hypothesis-round`**. Claude reads your
    feedback, searches the literature with parallel research subagents, runs novelty checks, and
    writes hypotheses. Citations are checked against the literature APIs, so none are invented.
-   Cards appear in the UI as they are written.
+   While it runs, a progress bar at the top of the UI shows the current stage, elapsed time and
+   what the agent is doing. It warns you if updates stop. Cards appear as they are written.
 5. **Review:** 👍/👎, comment, **Explore further** (queues a refinement for the next round), or
    **Archive**. Then repeat.
 
@@ -92,6 +93,7 @@ literature searches.
 | `setup` | One-time setup: record the Python interpreter, write `.claude/launch.json`, create the database |
 | `context [--full]` | Digest of brief, directives, feedback and past hypotheses (what Claude reads) |
 | `round next --start` / `round finish ID --summary f.md` / `round fail ID` | Round lifecycle |
+| `round progress ID --pct N --stage S --message M` | Update the progress bar shown in the UI |
 | `add file.json [--papers p.json]` | Insert a validated hypothesis batch (`schema` prints the JSON schema) |
 | `show ID` | One hypothesis as Markdown |
 | `lit search -s SOURCE "query" [-n 10] [--years 2018-] [--cats q-bio.NC] [--json]` | Sources: `s2`, `openalex`, `arxiv`, `europepmc`, `biorxiv`, `preprints`, `pubmed` |

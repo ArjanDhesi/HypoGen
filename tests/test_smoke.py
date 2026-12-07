@@ -46,6 +46,10 @@ class SmokeTest(unittest.TestCase):
         # user requests a round, agent picks it up and adds hypotheses
         rid = c.post("/api/rounds", json={"n_requested": 2, "note": "test"}).json()["id"]
         self.assertIn('"status": "running"', run_cli("round", "next", "--start"))
+        self.assertEqual(db.get_round(rid)["stage"], "Starting")
+        run_cli("round", "progress", str(rid), "--pct", "140", "--stage", "Researching", "--message", "m")
+        r = [x for x in c.get("/api/rounds").json() if x["id"] == rid][0]
+        self.assertEqual((r["progress"], r["stage"], r["stage_message"]), (100, "Researching", "m"))  # clamped
         self.assertIn("Added 2 hypotheses", run_cli("add", str(FIXTURE), "--round", str(rid)))
 
         hyps = c.get(f"/api/hypotheses?round={rid}").json()
@@ -66,7 +70,8 @@ class SmokeTest(unittest.TestCase):
             self.assertIn(needle, ctx)
 
         run_cli("round", "finish", str(rid))
-        self.assertEqual(db.get_round(rid)["status"], "done")
+        done = db.get_round(rid)
+        self.assertEqual((done["status"], done["progress"], done["stage"]), ("done", 100, "Done"))
         self.assertIn("good one", c.get("/api/export?fmt=md").text)
 
 

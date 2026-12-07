@@ -109,6 +109,12 @@ def cmd_round(args) -> None:
         sys.exit("round ID required")
     if db.get_round(args.id) is None:
         sys.exit(f"No round {args.id}")
+    if args.action == "progress":
+        if args.pct is None and args.stage is None and args.message is None:
+            sys.exit("usage: round progress ID [--pct N] [--stage TEXT] [--message TEXT]")
+        r = db.set_round_progress(args.id, args.pct, args.stage, args.message)
+        _p(f"Round {r['id']}: {r['progress']}% · {r['stage']}" + (f" · {r['stage_message']}" if r["stage_message"] else ""))
+        return
     summary = None
     if args.summary:
         summary = Path(args.summary).read_text(encoding="utf-8")
@@ -331,10 +337,13 @@ def main(argv=None) -> None:
     sp.set_defaults(func=cmd_context)
 
     sp = sub.add_parser("round")
-    sp.add_argument("action", choices=["next", "start", "finish", "fail"])
+    sp.add_argument("action", choices=["next", "start", "progress", "finish", "fail"])
     sp.add_argument("id", type=int, nargs="?")
     sp.add_argument("--start", action="store_true", help="with `next`: mark it running")
     sp.add_argument("--summary", help="markdown file with the round summary")
+    sp.add_argument("--pct", type=int, help="with `progress`: percent complete (0-100)")
+    sp.add_argument("--stage", help="with `progress`: short stage name, e.g. 'Researching'")
+    sp.add_argument("--message", help="with `progress`: one-line detail shown under the bar")
     sp.set_defaults(func=cmd_round)
 
     sp = sub.add_parser("add")

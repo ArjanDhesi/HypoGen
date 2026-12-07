@@ -253,11 +253,63 @@ function renderRounds() {
   </div>`).join("");
 }
 
+// Stages the round procedure reports (see SKILL.md); unknown stage names still display.
+const STAGES = ["Starting", "Researching", "Synthesising", "Novelty check", "Writing"];
+const STALE_MIN = 15;
+
+function fmtDuration(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  return h ? `${h}h ${m}m` : m ? `${m}m ${String(s % 60).padStart(2, "0")}s` : `${s}s`;
+}
+
+function progressCard(r) {
+  if (r.status === "requested") {
+    return `<div class="progress-card queued">
+      <div class="row between"><b>Round ${r.id} queued</b><span class="muted small">${r.n_requested} hypotheses</span></div>
+      <div class="small">Waiting for Claude Code: type <code>/hypothesis-round</code> to run it.</div>
+    </div>`;
+  }
+  const pct = r.progress || 0;
+  const cur = STAGES.findIndex((s) => s.toLowerCase() === (r.stage || "").toLowerCase());
+  return `<div class="progress-card running">
+    <div class="row between">
+      <b><span class="spin">◌</span> Round ${r.id} running · ${r.n_hypotheses || 0}/${r.n_requested} hypotheses</b>
+      <span class="muted small"><span data-elapsed="${esc(r.started_at || r.created_at)}"></span> elapsed</span>
+    </div>
+    <div class="pbar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100">
+      <div class="pfill" style="width:${Math.max(pct, 3)}%"></div>
+    </div>
+    <div class="row between small">
+      <span><b>${esc(r.stage || "Working")}</b>${r.stage_message ? ` · ${esc(r.stage_message)}` : ""}</span>
+      <span class="muted">${pct}%</span>
+    </div>
+    <div class="stages">${STAGES.map((s, i) =>
+      `<span class="${i < cur ? "done" : i === cur ? "cur" : ""}">${s}</span>`).join("")}</div>
+    <div class="stale small" data-progress-at="${esc(r.progress_at || r.started_at || "")}"></div>
+  </div>`;
+}
+
 function renderPending() {
-  const p = state.rounds.filter((r) => ["requested", "running"].includes(r.status));
+  const p = state.rounds.filter((r) => ["requested", "running"].includes(r.status))
+    .sort((a, b) => (a.status === "running" ? -1 : 1) - (b.status === "running" ? -1 : 1) || a.id - b.id);
+  $("#round-progress").innerHTML = p.map(progressCard).join("");
   $("#r-pending").innerHTML = p.length
-    ? p.map((r) => `<div class="pending ${r.status}">Round ${r.id}: <b>${r.status}</b>${r.status === "running" ? " <span class='spin'>◌</span>" : " — waiting for Claude Code"}</div>`).join("")
+    ? p.map((r) => `<div class="pending ${r.status}">Round ${r.id}: <b>${r.status}</b>${r.status === "running"
+        ? ` · ${r.progress || 0}% · ${esc(r.stage || "")}` : " · waiting for Claude Code"}</div>`).join("")
     : "";
+  tickProgress();
+}
+
+// Updates elapsed time and staleness warnings every second without re-rendering.
+function tickProgress() {
+  const now = Date.now();
+  $$("[data-elapsed]").forEach((el) => (el.textContent = fmtDuration(now - new Date(el.dataset.elapsed))));
+  $$("[data-progress-at]").forEach((el) => {
+    const idle = (now - new Date(el.dataset.progressAt)) / 60000;
+    el.textContent = idle > STALE_MIN
+      ? `⚠ No progress update for ${Math.floor(idle)} min. Check that Claude Code is still running the round.` : "";
+  });
 }
 
 // ------------------------------------------------------------------ steering
@@ -456,6 +508,7 @@ function init() {
 
   poll();
   setInterval(poll, 4000);
+  setInterval(tickProgress, 1000);
 }
 
 init();

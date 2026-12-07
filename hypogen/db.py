@@ -159,9 +159,22 @@ def tx() -> Iterator[sqlite3.Connection]:
         conn.close()
 
 
+# Columns added after the first release: (table, column, definition). Applied idempotently.
+MIGRATIONS = [
+    ("rounds", "progress", "INTEGER NOT NULL DEFAULT 0"),
+    ("rounds", "stage", "TEXT NOT NULL DEFAULT ''"),
+    ("rounds", "stage_message", "TEXT NOT NULL DEFAULT ''"),
+    ("rounds", "progress_at", "TEXT"),
+]
+
+
 def init_db() -> None:
     with tx() as c:
         c.executescript(SCHEMA)
+        for table, col, ddl in MIGRATIONS:
+            cols = {r[1] for r in c.execute(f"PRAGMA table_info({table})")}
+            if col not in cols:
+                c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
         if c.execute("SELECT 1 FROM brief WHERE id = 1").fetchone() is None:
             text = SEED_BRIEF.read_text(encoding="utf-8") if SEED_BRIEF.exists() else ""
             c.execute("INSERT INTO brief (id, text, updated_at) VALUES (1, ?, ?)", (text, now()))
@@ -256,6 +269,24 @@ def request_round(n_requested: int = 5, note: str = "", exploratory_fraction: fl
         return _row(c.execute("SELECT * FROM rounds WHERE id = ?", (cur.lastrowid,)).fetchone())
 
 
+def set_round_progress(rid: int, progress: Optional[int] = None, stage: Optional[str] = None,
+                       message: Optional[str] = None) -> Optional[dict]:
+    """Agent-reported progress for a running round (shown as a progress bar in the UI)."""
+    with tx() as c:
+        sets, args = ["progress_at = ?"], [now()]
+        if progress is not None:
+            sets.append("progress = ?")
+            args.append(max(0, min(100, int(progress))))
+        if stage is not None:
+            sets.append("stage = ?")
+            args.append(stage)
+        if message is not None:
+            sets.append("stage_message = ?")
+            args.append(message)
+        c.execute(f"UPDATE rounds SET {', '.join(sets)} WHERE id = ?", (*args, rid))
+        return _row(c.execute("SELECT * FROM rounds WHERE id = ?", (rid,)).fetchone())
+
+
 def next_round() -> dict:
     """Oldest running/requested round, or a new default request if none is pending."""
     with tx() as c:
@@ -269,9 +300,14 @@ def next_round() -> dict:
 def set_round_status(rid: int, status: str, summary: Optional[str] = None) -> Optional[dict]:
     with tx() as c:
         if status == "running":
-            c.execute("UPDATE rounds SET status = ?, started_at = ? WHERE id = ?", (status, now(), rid))
+            c.execute("""UPDATE rounds SET status = ?, started_at = ?, progress = 5, stage = 'Starting',
+                         stage_message = 'Reading your feedback and steering', progress_at = ?
+                         WHERE id = ?""", (status, now(), now(), rid))
         elif status in ("done", "failed"):
-            c.execute("UPDATE rounds SET status = ?, finished_at = ? WHERE id = ?", (status, now(), rid))
+            c.execute("""UPDATE rounds SET status = ?, finished_at = ?, progress_at = ?,
+                         progress = CASE WHEN ? = 'done' THEN 100 ELSE progress END,
+                         stage = CASE WHEN ? = 'done' THEN 'Done' ELSE 'Failed' END
+                         WHERE id = ?""", (status, now(), now(), status, status, rid))
         else:
             c.execute("UPDATE rounds SET status = ? WHERE id = ?", (status, rid))
         if summary is not None:
@@ -420,7 +456,8 @@ def stats() -> dict:
         last = c.execute("SELECT MAX(id) FROM hypotheses").fetchone()[0]
         fb = c.execute("SELECT MAX(id) FROM feedback").fetchone()[0]
         rsig = c.execute(
-            "SELECT group_concat(id || ':' || status || ':' || length(agent_summary), ',') FROM rounds"
+            "SELECT group_concat(id || ':' || status || ':' || length(agent_summary) || ':' || progress"
+            " || ':' || IFNULL(progress_at, ''), ',') FROM rounds"
         ).fetchone()[0]
         ssig = c.execute("SELECT group_concat(id || ':' || active, ',') FROM steering").fetchone()[0]
         srcsig = c.execute(
