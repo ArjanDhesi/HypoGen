@@ -1,0 +1,15 @@
+#!/usr/bin/env sh
+# HypoGen launcher (macOS / Linux / Git Bash). Uses the Python recorded by
+# `python -m hypogen.cli setup`, else .venv, else python3/python on PATH.
+# Usage: ./hg <command> [args]   e.g. ./hg serve
+DIR="$(cd "$(dirname "$0")" && pwd)"
+if [ -f "$DIR/.hypogen-python" ]; then
+  PY="$(head -n 1 "$DIR/.hypogen-python" | tr -d '\r')"
+elif [ -x "$DIR/.venv/bin/python" ]; then
+  PY="$DIR/.venv/bin/python"
+elif command -v python3 >/dev/null 2>&1; then
+  PY=python3
+else
+  PY=python
+fi
+PYTHONPATH="$DIR${PYTHONPATH:+:$PYTHONPATH}" exec "$PY" -m hypogen.cli "$@"

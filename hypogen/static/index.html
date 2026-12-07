@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HypoGen · spatial memory</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span class="logo">◎</span>
+    <div>
+      <h1>HypoGen</h1>
+      <div class="sub">Hypothesis generation for spatial memory systems</div>
+    </div>
+  </div>
+  <nav id="tabs">
+    <button data-tab="feed" class="active">Hypotheses</button>
+    <button data-tab="rounds">Rounds</button>
+    <button data-tab="papers">Papers</button>
+  </nav>
+  <div class="hdr-right">
+    <span id="stats" class="muted"></span>
+    <a href="/api/export?fmt=md" class="btn ghost small">Export .md</a>
+    <a href="/api/export?fmt=json" class="btn ghost small">.json</a>
+  </div>
+</header>
+
+<div class="layout">
+  <main>
+    <section id="tab-feed" class="tab active">
+      <div class="filters">
+        <input id="f-q" type="search" placeholder="Search hypotheses…">
+        <select id="f-status">
+          <option value="">All (not archived)</option>
+          <option value="new">New</option>
+          <option value="liked">Liked</option>
+          <option value="disliked">Disliked</option>
+          <option value="archived">Archived</option>
+        </select>
+        <select id="f-tag"><option value="">All tags</option></select>
+      </div>
+      <div id="feed"></div>
+    </section>
+
+    <section id="tab-rounds" class="tab">
+      <div id="rounds"></div>
+    </section>
+
+    <section id="tab-papers" class="tab">
+      <div class="filters"><input id="p-q" type="search" placeholder="Search papers…"></div>
+      <div id="papers"></div>
+    </section>
+  </main>
+
+  <aside>
+    <div class="panel">
+      <h2>Request a round</h2>
+      <p class="muted small">Queue a round, then tell Claude Code <code>/hypothesis-round</code>.</p>
+      <label>Number of hypotheses <input id="r-n" type="number" min="1" max="20" value="5"></label>
+      <label>Exploratory share <span id="r-expl-v">30%</span>
+        <input id="r-expl" type="range" min="0" max="100" step="10" value="30"></label>
+      <textarea id="r-note" rows="3" placeholder="Optional note for this round, e.g. 'focus on replay during planning in non-spatial tasks'"></textarea>
+      <button id="r-submit" class="btn primary">Request round</button>
+      <div id="r-pending" class="small"></div>
+    </div>
+
+    <div class="panel">
+      <h2>Steering</h2>
+      <form id="s-form" class="row">
+        <select id="s-kind">
+          <option value="explore">Explore</option>
+          <option value="avoid">Avoid</option>
+          <option value="pin">Pin</option>
+          <option value="method">Method</option>
+        </select>
+        <input id="s-text" placeholder="e.g. links between replay and transformer attention">
+        <button class="btn small">Add</button>
+      </form>
+      <ul id="steering"></ul>
+    </div>
+
+    <div class="panel">
+      <details id="brief-box">
+        <summary><h2>Research brief</h2></summary>
+        <textarea id="brief" rows="18"></textarea>
+        <div class="row">
+          <button id="brief-save" class="btn small">Save brief</button>
+          <span id="brief-status" class="muted small"></span>
+        </div>
+      </details>
+    </div>
+  </aside>
+</div>
+
+<div id="toast"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

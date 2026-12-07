@@ -1,0 +1,38 @@
+{
+  "hypotheses": [
+    {
+      "title": "TEST: Successor-feature horizon scales with reward uncertainty",
+      "statement": "Fixture hypothesis used to test the UI. The predictive horizon of CA1 successor-like codes lengthens when reward locations are volatile.",
+      "rationale": "Test rationale with **bold** text and a citation to de Cothi & Barry (2020).",
+      "predictions": ["Place-field backward skew increases under volatile reward schedules", "Theta-sequence length increases"],
+      "experimental_design": {
+        "paradigm": "Linear track with stable vs volatile reward blocks",
+        "subjects": "Mice, head-fixed VR",
+        "recordings": "Neuropixels in dorsal CA1",
+        "analysis": "Field skewness, theta sequence look-ahead distance",
+        "controls": "Matched running speed and lap counts",
+        "expected_results": "Larger skew in volatile blocks",
+        "falsification": "No difference in skew or look-ahead across blocks"
+      },
+      "computational_angle": "SR-TD agent with a learned discount factor",
+      "novelty_check": "Fixture only.",
+      "risks": "Speed confounds.",
+      "tags": ["successor-representation", "ca1", "test"],
+      "confidence": 0.3,
+      "kind": "core",
+      "citations": [
+        {"key": "doi:10.1002/hipo.23246", "doi": "10.1002/hipo.23246",
+         "title": "Neurobiological successor features for spatial navigation",
+         "authors": ["William de Cothi", "Caswell Barry"], "year": 2020, "venue": "Hippocampus",
+         "url": "https://doi.org/10.1002/hipo.23246", "source": "openalex",
+         "relevance": "Successor features built from boundary-vector cells"}
+      ]
+    },
+    {
+      "title": "TEST: Exploratory fixture hypothesis",
+      "statement": "Second fixture card, exploratory kind, no citations.",
+      "tags": ["test"],
+      "kind": "exploratory"
+    }
+  ]
+}
