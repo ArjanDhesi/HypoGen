@@ -138,7 +138,8 @@ function citeHtml(p) {
   const authors = p.authors || [];
   const first = authors.length ? authors[0].split(" ").slice(-1)[0] : "Anon";
   const link = p.url || (p.doi ? `https://doi.org/${p.doi}` : "");
-  const label = `${esc(first)}${authors.length > 1 ? " et al." : ""} (${p.year ?? "n.d."})`;
+  const label = p.source === "local" ? "📁 Your file:"
+    : `${esc(first)}${authors.length > 1 ? " et al." : ""} (${p.year ?? "n.d."})`;
   return `<li>${link ? `<a href="${esc(link)}" target="_blank" rel="noopener">${label}</a>` : label}
     ${esc(p.title)}${p.relevance ? `<div class="muted small">${esc(p.relevance)}</div>` : ""}</li>`;
 }

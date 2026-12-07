@@ -5,11 +5,13 @@ Run:  python -m hypogen.server  [--port 8765]
 from __future__ import annotations
 
 import argparse
+import mimetypes
+import zipfile
 from contextlib import asynccontextmanager
 from typing import Optional
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import db, local
@@ -176,6 +178,16 @@ def local_search(q: str, role: str = "", n: int = 20):
 @app.get("/api/local/file")
 def local_file(key: str):
     """Serve an indexed local file (only files inside a registered source)."""
+    try:
+        m = local.member_bytes(key)
+    except (OSError, KeyError, zipfile.BadZipFile):
+        raise HTTPException(404, "Archive member no longer exists")
+    if m:
+        name, data = m
+        mt = mimetypes.guess_type(name)[0] or "application/octet-stream"
+        if mt.startswith("text/") or name.lower().endswith((".md", ".py", ".cs", ".json", ".yaml", ".yml")):
+            mt = "text/plain; charset=utf-8"
+        return Response(data, media_type=mt, headers={"Content-Disposition": f'inline; filename="{name}"'})
     p = _404(local.file_path(key), "Unknown local file")
     if not p.is_file():
         raise HTTPException(404, "File no longer exists")

@@ -82,6 +82,22 @@ class LocalSourcesTest(unittest.TestCase):
         for bad in (f"local:{sid_d}/../instr/rules.md", "C:/Windows/win.ini", f"local:{sid_r}/.git/config"):
             self.assertEqual(c.get("/api/local/file", params={"key": bad}).status_code, 404, bad)
 
+        # zip archives: members indexed (junk skipped), searchable, servable; glob ignored for a single archive
+        zpath = self.root / "rig.zip"
+        with zipfile.ZipFile(zpath, "w") as z:
+            z.writestr("rig/README.md", "# Rig\nHead-fixed wheel with morphable rooms.\n")
+            z.writestr("rig/Assets/thing.cs.meta", "guid: 123")
+            z.writestr("rig/.git/HEAD", "ref")
+            z.writestr("rig/levels/base.json", '{"Settings": {"MapTileSize": 10}}')
+        r = c.post("/api/sources", json={"path": str(zpath), "role": "context", "glob": ".zip"})
+        sid_z = r.json()["id"]
+        zfiles = {f["relpath"] for f in local.list_files(sid_z)}
+        self.assertEqual(zfiles, {"rig/README.md", "rig/levels/base.json"})
+        self.assertEqual(local.search("morphable")[0]["key"], f"local:{sid_z}/rig/README.md")
+        served = c.get("/api/local/file", params={"key": f"local:{sid_z}/rig/README.md"})
+        self.assertEqual(served.status_code, 200)
+        self.assertIn("morphable rooms", served.text)
+
         # disable hides from search; delete removes index rows
         c.patch(f"/api/sources/{sid_r}", json={"active": False})
         self.assertEqual(local.search("theta"), [])

@@ -165,6 +165,8 @@ MIGRATIONS = [
     ("rounds", "stage", "TEXT NOT NULL DEFAULT ''"),
     ("rounds", "stage_message", "TEXT NOT NULL DEFAULT ''"),
     ("rounds", "progress_at", "TEXT"),
+    ("source_files", "archive_rel", "TEXT NOT NULL DEFAULT ''"),
+    ("source_files", "member", "TEXT NOT NULL DEFAULT ''"),
 ]
 
 

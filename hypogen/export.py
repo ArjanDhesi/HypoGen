@@ -9,6 +9,9 @@ DESIGN_LABELS = [
 
 
 def cite_str(p: dict) -> str:
+    if p.get("source") == "local":
+        s = f"Your file: {p.get('title', '')} [{p.get('key', '')}]"
+        return s + (f" — {p['relevance']}" if p.get("relevance") else "")
     authors = p.get("authors") or []
     first = authors[0].split()[-1] if authors else "Anon"
     etal = " et al." if len(authors) > 1 else ""

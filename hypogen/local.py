@@ -20,8 +20,9 @@ import logging
 import os
 import re
 import zipfile
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from . import db
 from .models import Paper
@@ -36,7 +37,10 @@ ROLE_HELP = {
 TEXT_EXT = {
     ".txt", ".md", ".markdown", ".rst", ".tex", ".bib", ".org", ".py", ".r", ".m", ".jl",
     ".json", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".log", ".sh", ".ps1", ".sql",
+    ".cs", ".js", ".ts", ".c", ".h", ".cpp", ".hpp", ".java", ".proto", ".xml",
 }
+ARCHIVE_EXT = {".zip"}       # members are indexed like files in a folder (not recursively)
+SKIP_EXT = {".meta", ".pdb"}  # tool metadata (e.g. Unity .meta files) is noise for the agent
 TABLE_EXT = {".csv", ".tsv"}
 RICH_EXT = {".pdf", ".docx", ".ipynb", ".html", ".htm"}
 SKIP_DIRS = {".git", ".svn", ".hg", "node_modules", "__pycache__", ".venv", "venv", "env",
@@ -64,13 +68,19 @@ def _strip_html(s: str) -> str:
 
 
 def extract(path: Path) -> tuple[str, str, str]:
-    """Return (title, author, text). Raises on unreadable files."""
-    ext = path.suffix.lower()
+    """Return (title, author, text) for a file on disk. Raises on unreadable files."""
+    return extract_bytes(path.name, path.read_bytes())
+
+
+def extract_bytes(name: str, data: bytes) -> tuple[str, str, str]:
+    """Return (title, author, text) from a file's name and raw bytes (disk or archive member)."""
+    ext = Path(name).suffix.lower()
+    stem = Path(name).stem
     title = author = ""
     if ext == ".pdf":
         from pypdf import PdfReader
 
-        r = PdfReader(str(path))
+        r = PdfReader(io.BytesIO(data))
         if r.is_encrypted:
             r.decrypt("")
         meta = r.metadata or {}
@@ -87,7 +97,7 @@ def extract(path: Path) -> tuple[str, str, str]:
         if not title or re.search(r"(?i)untitled|microsoft word|\.docx?$|\.tex$", title) or len(title) < 6:
             title = body_title
     elif ext == ".docx":
-        with zipfile.ZipFile(path) as z:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
             xml = z.read("word/document.xml").decode("utf-8", "replace")
             try:
                 core = z.read("docProps/core.xml").decode("utf-8", "replace")
@@ -101,7 +111,7 @@ def extract(path: Path) -> tuple[str, str, str]:
         xml = re.sub(r"<w:tab/>", "\t", xml)
         text = html.unescape(re.sub(r"<[^>]+>", "", xml))
     elif ext == ".ipynb":
-        nb = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+        nb = json.loads(data.decode("utf-8-sig", errors="replace"))
         cells = []
         for cell in nb.get("cells", []):
             src = "".join(cell.get("source", []))
@@ -109,26 +119,25 @@ def extract(path: Path) -> tuple[str, str, str]:
                 cells.append(src if cell.get("cell_type") == "markdown" else f"```\n{src}\n```")
         text = "\n\n".join(cells)
     elif ext in (".html", ".htm"):
-        raw = path.read_text(encoding="utf-8", errors="replace")
+        raw = data.decode("utf-8-sig", errors="replace")
         m = re.search(r"(?is)<title>(.*?)</title>", raw)
         title = html.unescape(m.group(1)).strip() if m else ""
         text = _strip_html(raw)
     elif ext in TABLE_EXT:
-        with path.open(encoding="utf-8", errors="replace", newline="") as f:
-            head = [next(f, "") for _ in range(30)]
-            n_rows = sum(1 for _ in f) + len([h for h in head if h])
+        lines = data.decode("utf-8-sig", errors="replace").splitlines(keepends=True)
+        head = lines[:30]
         dialect = "excel-tab" if ext == ".tsv" else "excel"
         rows = list(csv.reader(io.StringIO("".join(head)), dialect=dialect))
         cols = rows[0] if rows else []
-        text = (f"Table with ~{n_rows} rows and {len(cols)} columns.\nColumns: {', '.join(cols)}\n"
+        text = (f"Table with ~{len(lines)} rows and {len(cols)} columns.\nColumns: {', '.join(cols)}\n"
                 f"First rows:\n" + "".join(head[:12]))
     else:  # plain text family
-        text = path.read_text(encoding="utf-8", errors="replace")
+        text = data.decode("utf-8-sig", errors="replace")
     text = re.sub(r"[ \t]+\n", "\n", text)
     text = re.sub(r"\n{3,}", "\n\n", text).strip()[:MAX_CHARS]
     if not title:
         title = _first_line_title(text) if ext in TEXT_EXT | {".docx", ".ipynb"} else ""
-    return (title or path.stem.replace("_", " "))[:200], author[:300], text
+    return (title or stem.replace("_", " "))[:200], author[:300], text
 
 
 def extractable(ext: str) -> bool:
@@ -186,25 +195,87 @@ def delete_source(sid: int) -> bool:
 
 # ---------------------------------------------------------------- indexing
 def _patterns(glob: str) -> list[str]:
-    return [g.strip() for g in re.split(r"[,;]", glob or "") if g.strip()]
+    """Split a glob list; a bare extension like ".pdf" or "pdf" means "*.pdf"."""
+    out = []
+    for g in re.split(r"[,;]", glob or ""):
+        g = g.strip()
+        if not g:
+            continue
+        if not any(ch in g for ch in "*?[/\\") and (g.startswith(".") or "." not in g):
+            g = "*." + g.lstrip(".")
+        out.append(g)
+    return out
 
 
-def _iter_files(root: Path, glob: str):
+@dataclass
+class _Entry:
+    rel: str            # path shown to users and used in local: keys
+    name: str           # file name (for extension / title)
+    size: int
+    mtime: float
+    read: Callable[[], bytes]
+    archive_rel: str = ""  # for archive members: the archive's path relative to the root ("" = root itself)
+    member: str = ""       # for archive members: the member name inside the archive
+
+
+def _skip_name(name: str) -> bool:
+    return name.startswith(".") or name.startswith("~$") or Path(name).suffix.lower() in SKIP_EXT
+
+
+def _matches(pats: list[str], name: str, rel: str) -> bool:
+    return not pats or any(fnmatch.fnmatch(name.lower(), p.lower()) or fnmatch.fnmatch(rel.lower(), p.lower())
+                           for p in pats)
+
+
+def _zip_entries(zpath: Path, archive_rel: str, prefix: str, pats: list[str], zips: dict):
+    """Members of a zip archive as entries; rel paths are `prefix/member`."""
+    try:
+        z = zips.get(zpath) or zips.setdefault(zpath, zipfile.ZipFile(zpath))
+    except (zipfile.BadZipFile, OSError):
+        return
+    mtime = zpath.stat().st_mtime
+    for info in sorted(z.infolist(), key=lambda i: i.filename):
+        if info.is_dir():
+            continue
+        parts = info.filename.split("/")
+        if any(p in SKIP_DIRS or p.startswith(".") for p in parts[:-1]) or _skip_name(parts[-1]):
+            continue
+        rel = f"{prefix}/{info.filename}" if prefix else info.filename
+        if not _matches(pats, parts[-1], rel):
+            continue
+        # mtime folds in the CRC so changed members re-index even inside an unchanged-size archive
+        yield _Entry(rel, parts[-1], info.file_size, mtime + (info.CRC % 997) * 1e-3,
+                     (lambda z=z, n=info.filename: z.read(n)), archive_rel, info.filename)
+
+
+def _iter_files(root: Path, glob: str, zips: dict):
     pats = _patterns(glob)
-    if root.is_file():
-        yield root, root.name
+    if root.is_file():  # the user picked this exact file/archive: the glob doesn't apply
+        if root.suffix.lower() in ARCHIVE_EXT:
+            yield from _zip_entries(root, "", "", [], zips)
+        else:
+            st = root.stat()
+            yield _Entry(root.name, root.name, st.st_size, st.st_mtime, root.read_bytes)
         return
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS and not d.startswith("."))
         for fn in sorted(filenames):
-            if fn.startswith(".") or fn.startswith("~$"):
+            if _skip_name(fn):
                 continue
             full = Path(dirpath) / fn
             rel = full.relative_to(root).as_posix()
-            if pats and not any(fnmatch.fnmatch(fn.lower(), p.lower()) or fnmatch.fnmatch(rel.lower(), p.lower())
-                                for p in pats):
+            if full.suffix.lower() in ARCHIVE_EXT:
+                # an archive inside a folder: index its members under "<archive path>/...".
+                # If the glob selects the archive itself, take all of it; else filter members.
+                yield from _zip_entries(full, rel, rel, [] if _matches(pats, fn, rel) else pats, zips)
                 continue
-            yield full, rel
+            if not _matches(pats, fn, rel):
+                continue
+            try:
+                st = full.stat()
+            except OSError:
+                continue
+            yield _Entry(rel, fn, st.st_size, st.st_mtime, full.read_bytes)
 
 
 def index_source(sid: int) -> dict:
@@ -219,42 +290,42 @@ def index_source(sid: int) -> dict:
         return stats
     update_source(sid, status="indexing", message="")
     conn = db.connect()
+    zips: dict = {}
     try:
         known = {r["relpath"]: r for r in conn.execute(
             "SELECT id, relpath, size, mtime FROM source_files WHERE source_id = ?", (sid,))}
         seen: set[str] = set()
-        for full, rel in _iter_files(root, src["glob"]):
+        for e in _iter_files(root, src["glob"], zips):
             if len(seen) >= MAX_FILES:
                 stats["truncated"] = True
                 break
+            rel = e.rel
             seen.add(rel)
             stats["seen"] += 1
-            try:
-                st = full.stat()
-            except OSError:
-                continue
             old = known.get(rel)
-            if old and old["size"] == st.st_size and abs(old["mtime"] - st.st_mtime) < 1e-6:
+            if old and old["size"] == e.size and abs(old["mtime"] - e.mtime) < 1e-6:
                 stats["unchanged"] += 1
                 continue
-            ext = full.suffix.lower()
-            title, author, text, err = full.stem.replace("_", " "), "", "", ""
-            if extractable(ext) and st.st_size <= MAX_BYTES:
+            ext = Path(e.name).suffix.lower()
+            title, author, text, err = Path(e.name).stem.replace("_", " "), "", "", ""
+            if extractable(ext) and e.size <= MAX_BYTES:
                 try:
-                    title, author, text = extract(full)
+                    title, author, text = extract_bytes(e.name, e.read())
                     stats["extracted"] += 1
-                except Exception as e:  # corrupt/encrypted/odd files: keep them listed
-                    err = f"{type(e).__name__}: {e}"[:300]
+                except Exception as ex:  # corrupt/encrypted/odd files: keep them listed
+                    err = f"{type(ex).__name__}: {ex}"[:300]
                     stats["errors"] += 1
             elif extractable(ext):
                 err = "too large to extract"
             conn.execute(
-                """INSERT INTO source_files (source_id, relpath, ext, size, mtime, title, author, n_chars, error)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """INSERT INTO source_files (source_id, relpath, ext, size, mtime, title, author, n_chars, error,
+                                             archive_rel, member)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT(source_id, relpath) DO UPDATE SET ext=excluded.ext, size=excluded.size,
                      mtime=excluded.mtime, title=excluded.title, author=excluded.author,
-                     n_chars=excluded.n_chars, error=excluded.error""",
-                (sid, rel, ext, st.st_size, st.st_mtime, title, author, len(text), err))
+                     n_chars=excluded.n_chars, error=excluded.error, archive_rel=excluded.archive_rel,
+                     member=excluded.member""",
+                (sid, rel, ext, e.size, e.mtime, title, author, len(text), err, e.archive_rel, e.member))
             fid = conn.execute("SELECT id FROM source_files WHERE source_id = ? AND relpath = ?",
                                (sid, rel)).fetchone()[0]
             conn.execute("DELETE FROM source_text WHERE file_id = ?", (fid,))
@@ -282,6 +353,8 @@ def index_source(sid: int) -> dict:
         raise
     finally:
         conn.close()
+        for z in zips.values():
+            z.close()
     return stats
 
 
@@ -307,11 +380,23 @@ def _file_by_key(key: str) -> Optional[dict]:
 
 
 def file_path(key: str) -> Optional[Path]:
+    """Disk path of an indexed file (None for unknown keys and for archive members)."""
     f = _file_by_key(key)
-    if not f:
+    if not f or f.get("member"):
         return None
     root = Path(f["root"])
     return root if root.is_file() else root / f["relpath"]
+
+
+def member_bytes(key: str) -> Optional[tuple[str, bytes]]:
+    """(file name, bytes) for an indexed archive member, else None."""
+    f = _file_by_key(key)
+    if not f or not f.get("member"):
+        return None
+    root = Path(f["root"])
+    zpath = root if root.is_file() else root / f["archive_rel"]
+    with zipfile.ZipFile(zpath) as z:
+        return Path(f["member"]).name, z.read(f["member"])
 
 
 def _fts_query(q: str, op: str) -> str:
